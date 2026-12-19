@@ -246,3 +246,9 @@ textarea::placeholder, input::placeholder { color: #b5ab98; }
   .section { padding-top: 24px; }
   .para { font-size: 17.5px; }
 }
+.course-btn { display: inline-block; margin-top: 12px; text-decoration: none; }
+a.nav-item { text-decoration: none; }
+.link-box { width: 100%; margin-top: 10px; padding: 8px 10px; border: 1px solid rgba(184, 146, 74, 0.45); border-radius: 8px; font-size: 13px; background: #fff; color: var(--ink); }
+.pin-gate { display: grid; gap: 10px; max-width: 360px; margin-inline: auto; }
+.pin-gate input { padding: 10px 12px; border: 1px solid rgba(184, 146, 74, 0.55); border-radius: 8px; font-size: 18px; letter-spacing: 0.3em; text-align: center; }
+.pin-bad { color: #a33; margin: 0; font-size: 14px; }

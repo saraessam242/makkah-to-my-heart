@@ -141,8 +141,11 @@ export function Atom({ a, lang, st }) {
 }
 
 // ───────── Full pages ─────────
-export function Cover({ st, lang }) {
+export function Cover({ st, lang, handwrite = false }) {
   const en = lang === 'en';
+  // No name → no dedication line at all (it appears as soon as a name is typed).
+  // The printable "blank" edition keeps a line so the name can be handwritten.
+  const showDed = handwrite || !!(st.settings.studentName || '').trim();
   return (
     <div className="cover">
       <img className="cover-logo" src={logo} alt={st.settings.academyName} />
@@ -160,10 +163,12 @@ export function Cover({ st, lang }) {
           </>
         )}
         <div className="cover-sub">{en ? 'My Umrah Journal · My journey of faith in Rajab' : TITLE.sub.ar}</div>
-        <div className="cover-ded">
-          <span>{TITLE.dedication[lang]}{en ? '' : ':'}</span>
-          <Name st={st} lang={lang} big />
-        </div>
+        {showDed && (
+          <div className="cover-ded" data-testid="cover-ded">
+            <span>{TITLE.dedication[lang]}{en ? '' : ':'}</span>
+            <Name st={st} lang={lang} big />
+          </div>
+        )}
       </div>
       <div className="cover-sign">{st.settings.teacherName}</div>
     </div>
@@ -385,7 +390,7 @@ export function Book({ atoms, st, lang, onPages, className = '' }) {
         const kind = p.full?.kind;
         return (
           <section className={`page ${bind} ${kind ? 'full full-' + kind : ''}`} key={i} data-page={no}>
-            {kind === 'cover' && <Cover st={st} lang={lang} />}
+            {kind === 'cover' && <Cover st={st} lang={lang} handwrite={!!p.full.blank} />}
             {kind === 'letter' && <Letter section={p.full.section} st={st} lang={lang} />}
             {kind === 'back' && <Back st={st} />}
             {p.notes && <div className="page-inner"><Notes lang={lang} /></div>}

@@ -2,7 +2,7 @@
 
 **Live journal:** https://saraessam242.github.io/makkah-to-my-heart/  
 The `docs/` folder is the built website served by GitHub Pages (rebuild with `npx vite build --outDir docs` and commit).
-A personal Umrah gift from **Teacher Sara Essam · Cordoba Academy**: a printed A5 journal with an envelope, and a bilingual digital journal.
+A personal Umrah gift from **Teacher Sara Essam · Cordoba World Academy**: a printed A5 journal with an envelope, and a bilingual digital journal.
 
 ## الملفات · Files
 | File | What it is |
@@ -20,6 +20,14 @@ A personal Umrah gift from **Teacher Sara Essam · Cordoba Academy**: a printed 
 (Or, for developers: `npm run build && node scripts/make-print.mjs print "اسم الطالبة"`.)
 
 **Default names for everyone:** edit `src/config.js`. All journal text (Arabic + English) is in `src/content.js`; buttons and messages in `src/ui.js`.
+
+## لينك الطالبة · The student link
+- The plain link opens on *التخصيص والإعدادات* (for the teacher). Fill the names/date, then press **انسخي لينك الطالبة**.
+- The copied link carries every setting as base64 JSON in `#/?s=…`. Opening it fills and saves the settings on her device and opens straight on the cover; later visits also open on the cover. Settings stay reachable from the small ⚙ icon.
+- A broken or partial `s` never breaks the page: missing/invalid values fall back to the saved settings.
+- **Settings lock:** a code in Settings (optional) is needed to open Settings again, so the student can’t change things by mistake. The code travels in the student link.
+- **Back to the course** (cover + menu) opens https://saraessam242.github.io/umrah-journey/ (`COURSE_URL` in `src/config.js`).
+- With no student name the cover shows no dedication line; it appears as soon as a name is typed. The printable *blank* edition keeps a gold line for a handwritten name.
 
 ## تشغيل التطبيق على الهاتف · Putting the app on her phone
 A phone cannot reliably run an HTML file from WhatsApp/Files, so host it once (free, ~1 minute):
@@ -50,4 +58,4 @@ No Rajab virtues or rituals, no special dua for seeing the Kaaba, no invented te
 The Kaaba / Masjid al-Haram scene is original vector art (sharp at any print size; no people). No licensed photograph was available here; a real photo can replace it in `src/art.jsx` (`KaabaScene`). The logo is the academy logo with only the small diamond removed, background made transparent — not redrawn.
 
 ## Testing
-`npm install && npm run build && npm test` runs 60 automated checks in headless Chrome at phone size (saving, editing, reload, navigation, photos, language switch, sound, PDF export, backup/restore, delete confirmation, layout widths, no JS errors). The same 60 checks pass on the single-file version opened offline.
+`npm install && npm run build && npm test` runs 135 automated checks (photo fixtures expected at /tmp/fx/photo1.jpg and photo2.jpg) in headless Chrome at phone size (saving, editing, reload, navigation, photos, language switch, sound, PDF export, backup/restore, delete confirmation, student link, settings lock, every screen at 360/390/1280 px with no overlapping text, no JS errors). The original 60 checks pass on the single-file version opened offline.

@@ -20,19 +20,91 @@ const blank = () => ({
   savedAt: null,
 });
 
+// The academy was renamed; journals saved with the old default pick up the new one.
+const migrate = (st) => (st.settings.academyName === 'Cordoba Academy' ? { ...st, settings: { ...st.settings, academyName: DEFAULTS.academyName } } : st);
+
 function load() {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return blank();
     const s = JSON.parse(raw);
     const b = blank();
-    return { ...b, ...s, settings: { ...b.settings, ...(s.settings || {}) } };
+    return migrate({ ...b, ...s, settings: { ...b.settings, ...(s.settings || {}) } });
   } catch {
     return blank();
   }
 }
 
+// ── Student link: every setting packed as JSON → base64 in ?s= ──
+// e.g. https://…/makkah-to-my-heart/#/?s=eyJzdHVkZW50TmFtZSI6…
+function b64encode(text) {
+  const bytes = new TextEncoder().encode(text);
+  let bin = '';
+  bytes.forEach((b) => { bin += String.fromCharCode(b); });
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function b64decode(code) {
+  let c = String(code).trim().replace(/ /g, '+').replace(/-/g, '+').replace(/_/g, '/');
+  while (c.length % 4) c += '=';
+  const bin = atob(c);
+  return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bin, (ch) => ch.charCodeAt(0)));
+}
+/** Settings that travel in the link (all of them). */
+export function linkSettings(settings) {
+  const out = {};
+  for (const k of Object.keys(DEFAULTS)) if (settings[k] !== undefined) out[k] = settings[k];
+  return out;
+}
+export const encodeStudentLink = (settings) => b64encode(JSON.stringify(linkSettings(settings)));
+/** Returns a clean settings patch, or null when the code is broken or empty. */
+export function decodeStudentLink(code) {
+  try {
+    if (!code) return null;
+    const obj = JSON.parse(b64decode(code));
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+    const patch = {};
+    for (const [k, def] of Object.entries(DEFAULTS)) {
+      if (!(k in obj)) continue;
+      const v = obj[k];
+      if (typeof def === 'string' && typeof v === 'string') patch[k] = v.slice(0, 120);
+      else if (typeof def === 'boolean' && typeof v === 'boolean') patch[k] = v;
+      else if (typeof def === 'number' && typeof v === 'number' && Number.isFinite(v)) patch[k] = Math.min(1, Math.max(0, v));
+    }
+    if (patch.lang && !['ar', 'en'].includes(patch.lang)) delete patch.lang;
+    return Object.keys(patch).length ? patch : null;
+  } catch {
+    return null;
+  }
+}
+const linkParam = () => {
+  if (typeof window === 'undefined') return null;
+  const q = window.location.hash.replace(/^#/, '').split('?')[1] || '';
+  return new URLSearchParams(q).get('s');
+};
+
 let state = load();
+/** 'applied' | 'invalid' | null — what happened with the last ?s= link. */
+export let linkStatus = null;
+function applyLink() {
+  const code = linkParam();
+  if (code === null) return false;
+  const patch = decodeStudentLink(code);
+  if (patch) {
+    state = { ...state, studentLink: true, settings: { ...state.settings, ...patch } };
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* storage full: still use the values for this visit */ }
+    linkStatus = 'applied';
+  } else linkStatus = 'invalid';
+  // Clean the address so a later reload doesn't overwrite changes made in Settings.
+  try { history.replaceState(null, '', window.location.pathname + window.location.search + '#/'); } catch { /* ignore */ }
+  return true;
+}
+if (typeof window !== 'undefined') {
+  applyLink();
+  // A link opened while the journal is already open in this tab.
+  window.addEventListener('hashchange', () => { if (applyLink()) subs.forEach((f) => f()); });
+}
+/** Opened from a student link (now or on an earlier visit)? */
+export const isStudentMode = () => !!state.studentLink;
 let dirty = false;
 let timer = null;
 const subs = new Set();
@@ -86,7 +158,7 @@ export const saveNow = () => persist();
 export const setEntry = (id, text) =>
   update((s) => ({ ...s, entries: { ...s.entries, [id]: text } }), { debounce: true });
 export const setSetting = (k, v) =>
-  update((s) => ({ ...s, settings: { ...s.settings, [k]: v } }), { debounce: k.endsWith('Name') || k === 'travelDate' });
+  update((s) => ({ ...s, settings: { ...s.settings, [k]: v } }), { debounce: k.endsWith('Name') || k === 'travelDate' || k === 'teacherPin' });
 
 // Save on tab hide / close so nothing typed is ever lost.
 if (typeof window !== 'undefined') {
@@ -177,12 +249,12 @@ export async function restoreBackup(text) {
   await clearPhotos();
   for (const [id, data] of Object.entries(b.photos || {})) await putPhoto(id, data);
   const base = blank();
-  state = { ...base, ...b.state, settings: { ...base.settings, ...b.state.settings } };
+  state = migrate({ ...base, ...b.state, settings: { ...base.settings, ...b.state.settings } });
   persist();
 }
 export async function deleteWriting() {
   await clearPhotos();
-  state = { ...blank(), settings: state.settings };
+  state = { ...blank(), settings: state.settings, studentLink: state.studentLink };
   persist();
 }
 export async function deleteEverything() {

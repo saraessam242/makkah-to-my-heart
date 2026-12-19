@@ -52,13 +52,17 @@ await page.evaluate(() => localStorage.clear());
 await page.reload({ waitUntil: 'networkidle0' });
 await sleep(600);
 
-// 1. Opening screen
+// 1. Opening screen — the plain link opens on Settings (teacher); the cover is one tap away
+check('Plain link (no ?s=) opens on Settings', (await page.evaluate(() => window.location.hash)) === '#/settings' && (await text()).includes('التخصيص والإعدادات'));
+check('Student-link button on Settings', !!(await page.$('[data-testid="copy-student-link"]')));
+await go('/');
 let t = await text();
+check('Empty name → no dedication line on the cover', !(await page.$('[data-testid="home-name"]')) && !t.includes('إهداء خاص إلى'));
+check('Back-to-course button links to the Umrah course', (await page.$eval('[data-testid="back-to-course"]', (e) => e.href)) === 'https://saraessam242.github.io/umrah-journey/');
 check('Opening screen: Arabic title', t.includes('من مكة إلى قلبي'));
 check('Opening screen: My Umrah Journal', /My Umrah Journal/i.test(t));
 check('Opening screen: subtitle', t.includes('رحلتي الإيمانية في شهر رجب'));
-check('Opening screen: dedication line', t.includes('إهداء خاص إلى'));
-check('Opening screen: teacher + academy defaults', t.includes('Teacher Sara Essam') && t.includes('Cordoba Academy'));
+check('Opening screen: teacher + academy defaults', t.includes('Teacher Sara Essam') && t.includes('Cordoba World Academy') && !/Cordoba Academy/.test(t));
 check('Opening screen: begin button (AR + EN)', t.includes('ابدئي رحلتك') && t.includes('Begin My Journey'));
 check('Arabic RTL by default', (await page.evaluate(() => document.querySelector('.app').dir)) === 'rtl');
 check('Home fits phone width', await noOverflow());
@@ -71,7 +75,7 @@ await typeIn('[data-setting="studentName"]', 'مريم');
 await clickTest('save-settings');
 await go('/');
 t = await text();
-check('Student name on cover', (await page.$eval('[data-testid="home-name"]', (e) => e.innerText)).includes('مريم'));
+check('Student name on cover (dedication line appears with the name)', (await page.$eval('[data-testid="home-name"]', (e) => e.innerText)).includes('مريم') && (await text()).includes('إهداء خاص إلى'));
 await shot('02-home-named');
 
 // 3. Begin → dedication shows name
@@ -275,6 +279,102 @@ await typeIn('[data-testid="confirm-input"]', 'حذف');
 await clickTest('confirm-yes');
 await sleep(500);
 check('Delete everything', (await page.evaluate(() => localStorage.getItem('makkah-to-my-heart.v1'))) === null);
+
+// 20b. Student link (?s=) — carries every setting, opens on the cover
+await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+await go('/settings');
+await page.$eval('[data-setting="studentName"]', (e) => e.select());
+await page.keyboard.type('مريم', { delay: 2 });
+await page.$eval('[data-setting="teacherName"]', (e) => e.select());
+await page.keyboard.type('الأستاذة سارة', { delay: 2 });
+await page.$eval('[data-setting="travelDate"]', (e) => e.select());
+await page.keyboard.type('١٠ رجب ١٤٤٨', { delay: 2 });
+await page.$eval('[data-setting="teacherPin"]', (e) => e.select());
+await page.keyboard.type('1357', { delay: 2 });
+await clickTest('copy-student-link');
+const link = await page.$eval('[data-testid="student-link"]', (e) => e.value);
+const code = new URL(link.replace('#/?', '?')).searchParams.get('s');
+const packed = JSON.parse(Buffer.from(code.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
+check('Student link format #/?s=<base64 JSON>', /#\/\?s=[A-Za-z0-9_-]+$/.test(link), link.slice(0, 80));
+check('Link carries all settings', packed.studentName === 'مريم' && packed.teacherName === 'الأستاذة سارة' && packed.academyName === 'Cordoba World Academy' && packed.travelDate === '١٠ رجب ١٤٤٨' && packed.teacherPin === '1357' && 'lang' in packed && 'sound' in packed && 'volume' in packed, JSON.stringify(packed));
+// open the link on a "new device"
+const ctx2 = await browser.createBrowserContext();
+const sp = await ctx2.newPage();
+await sp.setViewport({ width: 360, height: 780, isMobile: true, hasTouch: true });
+sp.on('pageerror', (e) => errors.push(e.message));
+const local = link.replace(/^.*#/, BASE.replace(/#.*$/, '') + '#');
+await sp.goto(local, { waitUntil: 'networkidle0' }); await sleep(500);
+let st2 = await sp.evaluate(() => document.body.innerText);
+check('Student link opens straight on the cover', (await sp.evaluate(() => window.location.hash)) === '#/' && !!(await sp.$('[data-testid="begin"]')));
+check('Cover uses the link values', st2.includes('مريم') && st2.includes('الأستاذة سارة') && st2.includes('Cordoba World Academy'));
+const saved2 = await sp.evaluate(() => JSON.parse(localStorage.getItem('makkah-to-my-heart.v1')).settings);
+check('Link values saved on the device', saved2.studentName === 'مريم' && saved2.travelDate === '١٠ رجب ١٤٤٨');
+await sp.reload({ waitUntil: 'networkidle0' }); await sleep(400);
+check('After reload: still the cover, still the values', (await sp.evaluate(() => window.location.hash)) === '#/' && (await sp.evaluate(() => document.body.innerText)).includes('مريم'));
+await sp.click('[data-testid="menu"]'); await sleep(300);
+check('Student mode: Settings not in the menu', !(await sp.$('[data-testid="nav-settings"]')) && !!(await sp.$('[data-testid="nav-course"]')));
+await sp.keyboard.press('Escape'); await sleep(200);
+check('Student mode: small settings icon', !!(await sp.$('[data-testid="settings-icon"]')));
+await sp.click('[data-testid="settings-icon"]'); await sleep(400);
+check('Settings locked by the teacher code', !!(await sp.$('[data-testid="pin-gate"]')) && !(await sp.$('[data-setting="studentName"]')));
+await sp.type('[data-testid="pin-input"]', '0000'); await sp.click('[data-testid="pin-open"]'); await sleep(250);
+check('Wrong code is refused', !!(await sp.$('[data-testid="pin-gate"]')) && (await sp.evaluate(() => document.body.innerText)).includes('الرمز غير صحيح'));
+await sp.$eval('[data-testid="pin-input"]', (e) => e.select()); await sp.type('[data-testid="pin-input"]', '1357'); await sp.click('[data-testid="pin-open"]'); await sleep(300);
+check('Right code opens Settings', !!(await sp.$('[data-setting="studentName"]')));
+// broken / partial links fall back to the saved settings
+for (const bad of ['%%%', 'bm90IGpzb24', 'eyJzdHVkZW50TmFtZSI6', 'W10']) {
+  await sp.goto('about:blank');
+  await sp.goto(BASE.replace(/#.*$/, '') + '#/?s=' + bad, { waitUntil: 'networkidle0' }); await sleep(350);
+  const s3 = await sp.evaluate(() => JSON.parse(localStorage.getItem('makkah-to-my-heart.v1')).settings);
+  check(`Broken link "${bad}" keeps saved settings, page works`, s3.studentName === 'مريم' && !!(await sp.$('.app')));
+}
+// a partial link only changes what it carries
+const part = Buffer.from(JSON.stringify({ studentName: 'فاطمة' })).toString('base64');
+await sp.evaluate((p) => { window.location.hash = '/?s=' + p; }, part); await sleep(400);
+check('Link opened in an already-open tab is applied too', (await sp.evaluate(() => document.body.innerText)).includes('فاطمة') && (await sp.evaluate(() => window.location.hash)) === '#/');
+const s4 = await sp.evaluate(() => JSON.parse(localStorage.getItem('makkah-to-my-heart.v1')).settings);
+check('Partial link updates its field and keeps the rest', s4.studentName === 'فاطمة' && s4.travelDate === '١٠ رجب ١٤٤٨', JSON.stringify(s4));
+// renamed academy migrates
+await sp.evaluate(() => { const s = JSON.parse(localStorage.getItem('makkah-to-my-heart.v1')); s.settings.academyName = 'Cordoba Academy'; localStorage.setItem('makkah-to-my-heart.v1', JSON.stringify(s)); });
+await sp.reload({ waitUntil: 'networkidle0' }); await sleep(300);
+check('Saved "Cordoba Academy" becomes "Cordoba World Academy"', (await sp.evaluate(() => document.body.innerText)).includes('Cordoba World Academy'));
+// every screen at 360 / 390 / 1280 px: no sideways scroll, no overlapping text
+const overlaps = (pg) => pg.evaluate(() => {
+  const nodes = [];
+  const w = document.createTreeWalker(document.querySelector('.app') || document.body, NodeFilter.SHOW_TEXT);
+  while (w.nextNode()) {
+    const n = w.currentNode; if (!n.textContent.trim()) continue;
+    const el = n.parentElement; if (el.closest('svg, .drawer-wrap, .toast, .export-stage')) continue;
+    const r = document.createRange(); r.selectNodeContents(n);
+    for (const b of r.getClientRects()) if (b.width > 1 && b.height > 1) nodes.push({ b, el });
+  }
+  const bad = [];
+  for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
+    const a = nodes[i].b, c = nodes[j].b;
+    const ox = Math.min(a.right, c.right) - Math.max(a.left, c.left), oy = Math.min(a.bottom, c.bottom) - Math.max(a.top, c.top);
+    if (ox > 3 && oy > Math.min(a.height, c.height) * 0.4 && nodes[i].el !== nodes[j].el) bad.push(`${nodes[i].el.className || nodes[i].el.tagName}/${nodes[j].el.className || nodes[j].el.tagName}`);
+  }
+  return bad;
+});
+for (const w of [360, 390, 1280]) {
+  await sp.setViewport({ width: w, height: 820 });
+  for (const lng of ['ar', 'en']) {
+    await sp.evaluate((l) => { const s = JSON.parse(localStorage.getItem('makkah-to-my-heart.v1')); s.settings.lang = l; localStorage.setItem('makkah-to-my-heart.v1', JSON.stringify(s)); }, lng);
+    for (const h of ['/', '/settings', '/privacy', '/export', '/s/dedication', '/s/before', '/s/day1', '/s/memories', '/s/closing']) {
+      await sp.goto(BASE.replace(/#.*$/, '') + '#' + h, { waitUntil: 'networkidle0' }); await sleep(250);
+      const ox = await sp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      const ov = await overlaps(sp);
+      check(`${w}px ${lng} ${h}: no overlap, no sideways scroll`, ox <= 1 && ov.length === 0, (ox > 1 ? `overflow ${ox} ` : '') + ov.slice(0, 3).join(' | '));
+    }
+  }
+}
+await sp.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+await sp.goto(BASE.replace(/#.*$/, '') + '#/', { waitUntil: 'networkidle0' }); await sleep(400);
+await sp.screenshot({ path: join(shots, 'final-mobile-cover.png') });
+await sp.setViewport({ width: 1280, height: 860 });
+await sp.goto(BASE.replace(/#.*$/, '') + '#/', { waitUntil: 'networkidle0' }); await sleep(400);
+await sp.screenshot({ path: join(shots, 'final-laptop-cover.png') });
+await ctx2.close();
 
 // 21. Tablet / desktop widths
 for (const w of [768, 1280]) {

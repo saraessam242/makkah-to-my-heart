@@ -5,7 +5,9 @@ import { tr } from './ui';
 import {
   useStore, useDirty, getState, update, setEntry, setSetting, saveNow, addPhoto, removePhoto, patchPhoto, getPhoto,
   allPhotos, makeBackup, restoreBackup, deleteWriting, deleteEverything, uid, compressImage, putPhoto, delPhoto,
+  encodeStudentLink, isStudentMode, linkStatus,
 } from './store';
+import { COURSE_URL } from './config';
 import { play } from './sound';
 import { KaabaScene, Rule, ArchMark, patternUrl } from './art';
 import { Book, Letter, BASE, fontsReady } from './book/Book';
@@ -37,7 +39,19 @@ const WRITABLE = SECTIONS.filter((s) => s.fields || s.id === 'memories');
 const secTitle = (s, lang) => (s.appTitle || s.title)[lang];
 
 // ───────── App ─────────
+// First screen: a student link opens on the cover; the plain link opens on Settings (for the teacher).
+let firstRoute = true;
+function initialRedirect() {
+  if (!firstRoute) return;
+  firstRoute = false;
+  const h = window.location.hash.replace(/^#/, '').split('?')[0] || '/';
+  if (h !== '/') return;
+  if (linkStatus === 'applied' || isStudentMode()) return;
+  go('/settings');
+}
+
 export default function App() {
+  initialRedirect();
   const { path, q } = useRoute();
   const st = useStore();
   const lang = st.settings.lang;
@@ -109,6 +123,11 @@ function TopBar({ st, lang, path, isHome }) {
               <span className="dot" />{dirty ? tr('saving', lang) : tr('saved', lang)}
             </span>
           )}
+          {isStudentMode() && (
+            <button className="icon-btn gear" onClick={() => go('/settings')} aria-label={tr('settings', lang)} title={tr('settings', lang)} data-testid="settings-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
+            </button>
+          )}
           <button className="icon-btn" onClick={toggleSound} aria-pressed={st.settings.sound} aria-label={st.settings.sound ? tr('soundOn', lang) : tr('soundOff', lang)} title={st.settings.sound ? tr('soundOn', lang) : tr('soundOff', lang)} data-testid="sound-toggle">
             {st.settings.sound ? (
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" /></svg>
@@ -155,9 +174,10 @@ function Drawer({ st, lang, path, onClose }) {
         ))}
         <div className="nav-group">
           <div className="nav-stage">{tr('extras', lang)}</div>
-          <button className="nav-item" onClick={() => nav('/settings')} data-testid="nav-settings">{tr('settings', lang)}</button>
+          {!isStudentMode() && <button className="nav-item" onClick={() => nav('/settings')} data-testid="nav-settings">{tr('settings', lang)}</button>}
           <button className="nav-item" onClick={() => nav('/export')} data-testid="nav-export">{tr('exportPdf', lang)}</button>
           <button className="nav-item" onClick={() => nav('/privacy')} data-testid="nav-privacy">{tr('privacy', lang)}</button>
+          <a className="nav-item" href={COURSE_URL} data-testid="nav-course">{tr('backToCourse', lang)}</a>
         </div>
       </nav>
     </div>
@@ -179,10 +199,12 @@ function Home({ st, lang }) {
         <h1 className="home-title">{TITLE.ar}</h1>
         <div className="home-en">{TITLE.journal.en}</div>
         <div className="home-sub">{TITLE.sub.ar}{lang === 'en' && <span className="home-sub-en">{TITLE.sub.en}</span>}</div>
-        <div className="home-ded" data-testid="home-name">
-          <span>{TITLE.dedication.ar}</span>
-          {name ? <b className="gold-name">{name}</b> : <button className="link-name" onClick={() => go('/settings')}>{TITLE.namePlaceholder[lang]}</button>}
-        </div>
+        {name && (
+          <div className="home-ded" data-testid="home-name">
+            <span>{TITLE.dedication.ar}</span>
+            <b className="gold-name">{name}</b>
+          </div>
+        )}
         <div className="home-from">
           <div className="home-teacher">{st.settings.teacherName}</div>
           <div className="home-academy">{st.settings.academyName}</div>
@@ -192,6 +214,7 @@ function Home({ st, lang }) {
           <span className="b-sub">{tr('beginSub', lang)}</span>
         </button>
         <p className="home-note">{tr('footerNote', lang)}</p>
+        <a className="ghost-btn course-btn" href={COURSE_URL} data-testid="back-to-course">{lang === 'ar' ? '→ ' : '← '}{tr('backToCourse', lang)}</a>
       </div>
     </div>
   );
@@ -450,7 +473,62 @@ function SectionScreen({ sec, st, lang }) {
 }
 
 // ───────── Settings ─────────
+let settingsUnlocked = false;
+function PinGate({ lang, pin, onOpen }) {
+  const [v, setV] = useState('');
+  const [bad, setBad] = useState(false);
+  const submit = (e) => {
+    e.preventDefault();
+    if (v.trim() === String(pin).trim()) { settingsUnlocked = true; onOpen(); } else { setBad(true); play('page'); }
+  };
+  return (
+    <article className="section tools">
+      <header className="s-head"><h1 className="s-title">{tr('settings', lang)}</h1><Rule width={140} className="gold" /></header>
+      <form className="card pin-gate" onSubmit={submit} data-testid="pin-gate">
+        <p className="hint">{tr('pinPrompt', lang)}</p>
+        <input type="password" inputMode="numeric" autoComplete="off" dir="ltr" value={v} onChange={(e) => { setV(e.target.value); setBad(false); }} aria-label={tr('teacherPin', lang)} data-testid="pin-input" />
+        {bad && <p className="pin-bad" role="alert">{tr('pinWrong', lang)}</p>}
+        <button className="save-btn" type="submit" data-testid="pin-open">{tr('pinOpen', lang)}</button>
+      </form>
+    </article>
+  );
+}
+
+function StudentLink({ st, lang }) {
+  const [link, setLink] = useState('');
+  const make = async () => {
+    saveNow();
+    const url = `${window.location.origin}${window.location.pathname}#/?s=${encodeStudentLink(getState().settings)}`;
+    setLink(url);
+    let ok = false;
+    try { await navigator.clipboard.writeText(url); ok = true; } catch { /* fall back below */ }
+    if (!ok) {
+      try {
+        const t = document.createElement('textarea');
+        t.value = url; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+        document.body.appendChild(t); t.select(); ok = document.execCommand('copy'); t.remove();
+      } catch { ok = false; }
+    }
+    play('save');
+    toast(tr(ok ? 'linkCopied' : 'linkCopyManual', lang));
+  };
+  return (
+    <section className="card">
+      <h2>{tr('copyStudentLink', lang)}</h2>
+      <p className="hint">{tr('studentLinkHint', lang)}</p>
+      <button className="save-btn" onClick={make} data-testid="copy-student-link">{tr('copyStudentLink', lang)}</button>
+      {link && <input className="link-box" readOnly dir="ltr" value={link} onFocus={(e) => e.target.select()} data-testid="student-link" />}
+    </section>
+  );
+}
+
 function Settings({ st, lang }) {
+  const [, setOpened] = useState(0);
+  if (st.settings.teacherPin && !settingsUnlocked) return <PinGate lang={lang} pin={st.settings.teacherPin} onOpen={() => setOpened((n) => n + 1)} />;
+  return <SettingsBody st={st} lang={lang} />;
+}
+
+function SettingsBody({ st, lang }) {
   const s = st.settings;
   const input = (k, label, ph) => (
     <label className="field line">
@@ -470,6 +548,7 @@ function Settings({ st, lang }) {
         {input('travelDate', 'travelDate', lang === 'ar' ? 'مثال: ١٠ رجب ١٤٤٨' : 'e.g. 10 Rajab 1448')}
         <button className="save-btn" onClick={() => { saveNow(); play('save'); toast(tr('savedToast', lang)); }} data-testid="save-settings">{tr('saveNow', lang)}</button>
       </section>
+      <StudentLink st={st} lang={lang} />
       <section className="card">
         <h2>{tr('language', lang)}</h2>
         <div className="seg">
@@ -488,6 +567,14 @@ function Settings({ st, lang }) {
           <span>{tr('volume', lang)}</span>
           <input type="range" min="0" max="1" step="0.05" value={s.volume} disabled={!s.sound} onChange={(e) => setSetting('volume', Number(e.target.value))} data-testid="volume" />
           <button className="text-btn" disabled={!s.sound} onClick={() => play('page')}>{tr('testSound', lang)}</button>
+        </label>
+      </section>
+      <section className="card">
+        <h2>{tr('teacherLock', lang)}</h2>
+        <p className="hint">{tr('teacherPinHint', lang)}</p>
+        <label className="field line">
+          <span className="f-label">{tr('teacherPin', lang)}</span>
+          <input dir="ltr" inputMode="numeric" autoComplete="off" maxLength={12} value={s.teacherPin || ''} onChange={(e) => { settingsUnlocked = true; setSetting('teacherPin', e.target.value.trim()); }} data-setting="teacherPin" />
         </label>
       </section>
     </article>

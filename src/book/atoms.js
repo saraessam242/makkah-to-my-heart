@@ -27,7 +27,7 @@ export function buildAtoms(st, { mode = 'blank', lang = 'ar', photos = {}, inclu
   const onlyFilled = mode === 'reflections' || mode === 'days';
   const entry = (id) => (blank ? '' : st.entries[id] || '');
 
-  A.push({ t: 'page', kind: 'cover' });
+  A.push({ t: 'page', kind: 'cover', blank });
 
   for (const sec of SECTIONS) {
     if (mode === 'reflections' && (sec.kind === 'day' || sec.id === 'memories')) continue;
